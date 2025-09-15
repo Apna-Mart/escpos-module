@@ -63,7 +63,7 @@ function getWindowsPrinters(connectedDevices: Device[]): TerminalDevice[] {
 			portName: p.portName,
 		})),
 	});
-	const pattern = /^USB\d+$/;
+	const pattern = /^USB/;
 	const windowsPrinter = connectedDevices.flatMap((_device) =>
 		availablePrinters.filter((printer) => pattern.test(printer.portName)),
 	)[0];

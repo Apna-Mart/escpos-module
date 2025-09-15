@@ -102,19 +102,9 @@ bool Printer::IsUsbPort(const std::string& portName) {
     
     std::string lowerPort = ToLower(portName);
     
-    // Standard USB ports: USB001, USB002, etc.
-    if (lowerPort.find("usb") == 0 && lowerPort.length() >= 6) {
-        // Check if it follows USBxxx pattern
-        bool isNumeric = true;
-        for (size_t i = 3; i < lowerPort.length() && i < 6; i++) {
-            if (!std::isdigit(lowerPort[i])) {
-                isNumeric = false;
-                break;
-            }
-        }
-        if (isNumeric) {
-            return true;
-        }
+    // Standard USB ports: USB001, USB002, USBxxx, etc. - any port starting with USB
+    if (lowerPort.find("usb") == 0) {
+        return true;
     }
     
     // Custom USB ports: RongtaUSB PORT:, EpsonUSB001, etc.
