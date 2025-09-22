@@ -25,24 +25,78 @@ export class PersistentStorage {
 	private loadData(): void {
 		if (this.isLoaded) return;
 
-		try {
-			if (fs.existsSync(this.storagePath)) {
-				const fileContent = fs.readFileSync(this.storagePath, 'utf8');
-				this.data = JSON.parse(fileContent);
+		// Retry logic for file system operations
+		let retries = 3;
+		while (retries > 0) {
+			try {
+				if (fs.existsSync(this.storagePath)) {
+					const fileContent = fs.readFileSync(this.storagePath, 'utf8');
+					this.data = JSON.parse(fileContent);
+				}
+				break; // Success, exit retry loop
+			} catch (error) {
+				retries--;
+				console.warn(`Failed to load storage data (${3 - retries}/3):`, error);
+
+				if (retries === 0) {
+					// Try to restore from backup as last resort
+					const backupPath = `${this.storagePath}.backup`;
+					if (fs.existsSync(backupPath)) {
+						try {
+							console.log('Attempting to restore from backup...');
+							const backupContent = fs.readFileSync(backupPath, 'utf8');
+							this.data = JSON.parse(backupContent);
+							console.log('Successfully restored from backup');
+							break;
+						} catch (backupError) {
+							console.error('Backup restore failed:', backupError);
+						}
+					}
+					console.error('All retries exhausted, using empty data');
+					this.data = {};
+				} else {
+					// Wait before retry (exponential backoff)
+					const delay = (3 - retries) * 100;
+					this.sleep(delay);
+				}
 			}
-		} catch (error) {
-			console.warn('Failed to load storage data:', error);
-			this.data = {};
 		}
 		this.isLoaded = true;
 	}
 
+	private sleep(ms: number): void {
+		const start = Date.now();
+		while (Date.now() - start < ms) {
+			// Synchronous sleep for retry logic
+		}
+	}
+
 	private saveData(): void {
-		try {
-			fs.writeFileSync(this.storagePath, JSON.stringify(this.data, null, 2));
-		} catch (error) {
-			console.error('Failed to save storage data:', error);
-			throw error;
+		// Retry logic for save operations
+		let retries = 3;
+		while (retries > 0) {
+			try {
+				// Create backup before saving
+				if (fs.existsSync(this.storagePath)) {
+					const backupPath = `${this.storagePath}.backup`;
+					fs.copyFileSync(this.storagePath, backupPath);
+				}
+
+				fs.writeFileSync(this.storagePath, JSON.stringify(this.data, null, 2));
+				break; // Success, exit retry loop
+			} catch (error) {
+				retries--;
+				console.error(`Failed to save storage data (${3 - retries}/3):`, error);
+
+				if (retries === 0) {
+					console.error('All save retries exhausted');
+					throw error;
+				} else {
+					// Wait before retry (exponential backoff)
+					const delay = (3 - retries) * 200;
+					this.sleep(delay);
+				}
+			}
 		}
 	}
 

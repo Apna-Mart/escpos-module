@@ -60,17 +60,28 @@ export class PrinterManager {
 			});
 
 			if (!updatedConfig) {
-				// Create new config if doesn't exist
-				saveDeviceConfig(device.vid, device.pid, {
-					deviceType: 'printer',
-					baudrate: 'not-supported',
-					setToDefault: false,
-					brand: '',
-					model: '',
-				});
+				// CRITICAL FIX: Preserve existing user settings when creating new config
+				const preservedConfig = {
+					deviceType: 'printer' as const,
+					baudrate: 'not-supported' as const,
+					// Preserve existing values if they exist, otherwise use defaults
+					setToDefault: device.meta?.setToDefault ?? false,
+					brand: device.meta?.brand ?? '',
+					model: device.meta?.model ?? '',
+				};
+
+				try {
+					saveDeviceConfig(device.vid, device.pid, preservedConfig);
+				} catch (error) {
+					console.error(
+						`Failed to save printer config for ${device.id}:`,
+						error,
+					);
+					// Don't throw error to prevent adapter creation failure
+				}
 			}
 
-			// Update device metadata
+			// Update device metadata - preserve user settings
 			device.meta = {
 				...device.meta,
 				deviceType: 'printer',

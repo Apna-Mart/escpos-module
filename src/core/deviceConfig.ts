@@ -1,8 +1,28 @@
 import * as storage from './persistentStorage';
 import type { DeviceConfig } from './types';
 
+// In-memory cache to prevent race conditions during USB events
+const configCache = new Map<string, DeviceConfig>();
+const cacheTimestamps = new Map<string, number>();
+const CACHE_TTL = 30000; // 30 seconds cache TTL
+
 const createDeviceKey = (vid: string, pid: string): string => {
 	return `device_${vid}_${pid}`;
+};
+
+const isCacheValid = (key: string): boolean => {
+	const timestamp = cacheTimestamps.get(key);
+	return timestamp ? Date.now() - timestamp < CACHE_TTL : false;
+};
+
+const updateCache = (key: string, config: DeviceConfig): void => {
+	configCache.set(key, { ...config });
+	cacheTimestamps.set(key, Date.now());
+};
+
+const clearCacheEntry = (key: string): void => {
+	configCache.delete(key);
+	cacheTimestamps.delete(key);
 };
 
 const isValidBaudRate = (value: unknown): boolean => {
@@ -69,7 +89,14 @@ export const saveDeviceConfig = (
 	config: DeviceConfig,
 ): void => {
 	const key = createDeviceKey(vid, pid);
-	storage.setValue<DeviceConfig>(key, config);
+	try {
+		storage.setValue<DeviceConfig>(key, config);
+		// Update cache after successful save
+		updateCache(key, config);
+	} catch (error) {
+		console.error(`Failed to save device config for ${vid}:${pid}:`, error);
+		throw error;
+	}
 };
 
 export const getDeviceConfig = (
@@ -77,7 +104,33 @@ export const getDeviceConfig = (
 	pid: string,
 ): DeviceConfig | null => {
 	const key = createDeviceKey(vid, pid);
-	return storage.getValue<DeviceConfig>(key) || null;
+
+	// Check cache first to avoid file I/O race conditions
+	if (isCacheValid(key)) {
+		const cached = configCache.get(key);
+		if (cached) {
+			return { ...cached };
+		}
+	}
+
+	try {
+		const stored = storage.getValue<DeviceConfig>(key);
+		if (stored) {
+			// Update cache with fresh data
+			updateCache(key, stored);
+			return stored;
+		}
+	} catch (error) {
+		console.warn(`Failed to read device config for ${vid}:${pid}:`, error);
+		// Return cached config if storage read fails
+		const cached = configCache.get(key);
+		if (cached) {
+			console.log(`Using cached config for ${vid}:${pid} due to storage error`);
+			return { ...cached };
+		}
+	}
+
+	return null;
 };
 
 export const updateDeviceConfig = (
@@ -111,11 +164,21 @@ export const getAllDeviceConfig = (): Record<string, DeviceConfig> => {
 export const deleteDeviceConfig = (vid: string, pid: string): boolean => {
 	const key = createDeviceKey(vid, pid);
 	if (!storage.getValue<DeviceConfig>(key)) {
-		return false;
+		// Also check cache in case storage is temporarily unavailable
+		if (!configCache.has(key)) {
+			return false;
+		}
 	}
 
-	storage.unsetValue(key);
-	return true;
+	try {
+		storage.unsetValue(key);
+		// Clear from cache after successful deletion
+		clearCacheEntry(key);
+		return true;
+	} catch (error) {
+		console.error(`Failed to delete device config for ${vid}:${pid}:`, error);
+		return false;
+	}
 };
 
 export const clearAllDevices = (): boolean => {

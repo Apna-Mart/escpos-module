@@ -177,16 +177,28 @@ export function devicesWithSavedConfig(devices: TerminalDevice[]) {
 		if (saved) {
 			device.meta = saved;
 		} else {
-			// Reset to default metadata when no config exists (after deletion)
-			device.meta = {
-				deviceType: device.capabilities.includes('write')
-					? 'printer'
-					: 'unassigned',
-				baudrate: device.capabilities.includes('read') ? 9600 : 'not-supported',
-				setToDefault: false,
-				brand: '',
-				model: '',
-			};
+			// CRITICAL FIX: Only reset if device.meta doesn't exist or is incomplete
+			// This prevents losing user configurations during USB events/refreshes
+			if (
+				!device.meta ||
+				!device.meta.deviceType ||
+				device.meta.deviceType === 'unassigned'
+			) {
+				// Apply defaults only for truly new devices
+				device.meta = {
+					deviceType: device.capabilities.includes('write')
+						? 'printer'
+						: 'unassigned',
+					baudrate: device.capabilities.includes('read')
+						? 9600
+						: 'not-supported',
+					setToDefault: false,
+					brand: '',
+					model: '',
+				};
+			}
+			// If device.meta exists but no saved config, preserve existing metadata
+			// This handles the case where config read failed due to race conditions
 		}
 		return device;
 	});

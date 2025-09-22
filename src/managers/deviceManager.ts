@@ -18,6 +18,10 @@ export class DeviceManager {
 	private refreshInProgress = false;
 	private pendingRefresh = false;
 	private usbListenersSetup = false;
+
+	// USB event debouncing to prevent rapid-fire events
+	private usbEventTimers = new Map<string, NodeJS.Timeout>();
+	private readonly USB_DEBOUNCE_DELAY = 500; // 500ms debounce
 	private configService = new DeviceConfigService();
 
 	/**
@@ -45,6 +49,12 @@ export class DeviceManager {
 
 	async stop(): Promise<void> {
 		if (!this.isRunning) return;
+
+		// Clear all pending USB event timers
+		for (const timer of this.usbEventTimers.values()) {
+			clearTimeout(timer);
+		}
+		this.usbEventTimers.clear();
 
 		// Remove USB listeners
 		if (this.usbListenersSetup) {
@@ -192,18 +202,30 @@ export class DeviceManager {
 					this.events.emitDeviceConnect(device);
 					console.log(`Added device via targeted refresh: ${device.id}`);
 				} else {
-					// Update existing device metadata
+					// Update existing device metadata - preserve existing metadata if config read failed
 					const existingDevice = this.devices.get(device.id);
 					if (!existingDevice) continue;
-					const hasChanges =
-						existingDevice.meta.deviceType !== device.meta.deviceType ||
-						existingDevice.meta.setToDefault !== device.meta.setToDefault ||
-						existingDevice.meta.baudrate !== device.meta.baudrate;
 
-					if (hasChanges) {
+					// Check if this is a meaningful metadata change or just a refresh artifact
+					const hasConfigChanges =
+						device.meta.deviceType !== 'unassigned' &&
+						(existingDevice.meta.deviceType !== device.meta.deviceType ||
+							existingDevice.meta.setToDefault !== device.meta.setToDefault ||
+							existingDevice.meta.baudrate !== device.meta.baudrate ||
+							existingDevice.meta.brand !== device.meta.brand ||
+							existingDevice.meta.model !== device.meta.model);
+
+					if (hasConfigChanges) {
 						this.devices.set(device.id, device);
 						this.events.emitDeviceConnect(device);
-						console.log(`Updated device via targeted refresh: ${device.id}`);
+						console.log(`Updated device via targeted refresh: ${device.id}`, {
+							from: existingDevice.meta,
+							to: device.meta,
+						});
+					} else {
+						// Preserve existing metadata to prevent loss during refresh
+						device.meta = existingDevice.meta;
+						this.devices.set(device.id, device);
 					}
 				}
 			}
@@ -288,19 +310,47 @@ export class DeviceManager {
 
 	private setupUSBListeners(): void {
 		usb.on('attach', (device) => {
-			// Targeted refresh for the specific attached device
+			// Debounce USB attach events to prevent rapid-fire refresh
 			const vid = device.deviceDescriptor.idVendor;
 			const pid = device.deviceDescriptor.idProduct;
-			console.log(`USB device attached: ${vid}:${pid}`);
-			this.refreshDeviceByVidPid(vid, pid);
+			const deviceKey = `${vid}:${pid}:attach`;
+
+			// Clear existing timer for this device
+			const existingTimer = this.usbEventTimers.get(deviceKey);
+			if (existingTimer) {
+				clearTimeout(existingTimer);
+			}
+
+			// Set new debounced timer
+			const timer = setTimeout(() => {
+				console.log(`USB device attached (debounced): ${vid}:${pid}`);
+				this.refreshDeviceByVidPid(vid, pid);
+				this.usbEventTimers.delete(deviceKey);
+			}, this.USB_DEBOUNCE_DELAY);
+
+			this.usbEventTimers.set(deviceKey, timer);
 		});
 
 		usb.on('detach', (device) => {
-			// Check for disconnected devices
+			// Debounce USB detach events to prevent rapid-fire refresh
 			const vid = device.deviceDescriptor.idVendor;
 			const pid = device.deviceDescriptor.idProduct;
-			console.log(`USB device detached: ${vid}:${pid}`);
-			this.checkForDisconnectedDevices();
+			const deviceKey = `${vid}:${pid}:detach`;
+
+			// Clear existing timer for this device
+			const existingTimer = this.usbEventTimers.get(deviceKey);
+			if (existingTimer) {
+				clearTimeout(existingTimer);
+			}
+
+			// Set new debounced timer
+			const timer = setTimeout(() => {
+				console.log(`USB device detached (debounced): ${vid}:${pid}`);
+				this.checkForDisconnectedDevices();
+				this.usbEventTimers.delete(deviceKey);
+			}, this.USB_DEBOUNCE_DELAY);
+
+			this.usbEventTimers.set(deviceKey, timer);
 		});
 	}
 

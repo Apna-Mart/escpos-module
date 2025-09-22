@@ -15,25 +15,32 @@ This is an ESC/POS thermal printer library for Node.js with native Windows suppo
   - `src/native/stub.cpp` - Cross-platform stub for non-Windows environments (returns empty printer lists, simulates operations)
   - `binding.gyp` - Node-gyp build configuration with conditional compilation based on OS
 
-- **JavaScript Layer**: `src/index.js` - Main ESC/POS printer class with comprehensive printing features
+- **TypeScript Layer**: `src/index.ts` - Main entry point and factory function for device managers
+  - `createDeviceManagers()` - Factory function for easy initialization of all managers
   - Auto-detects native module availability and falls back to compatibility mode
-  - Supports both Windows native printing and cross-platform simulation
-  - Character encoding support (ASCII, GBK for Chinese text)
-  - Image processing with Jimp library (file paths and base64 data)
-  - Barcode and QR code generation
-  - Comprehensive ESC/POS command library
+  - Exports all managers, adapters, and core utilities
 
-- **TypeScript Definitions**: `src/index.d.ts` - Complete type definitions for all printer functionality
-
-- **Device Management System**: Split architecture for managing multiple device types
-  - `src/deviceManager.ts` - Core device discovery, USB monitoring, and connection management
-  - `src/printerManager.ts` - Printer-specific operations using ThermalPrinterAdapter
-  - `src/scannerManager.ts` - Barcode scanner operations with persistent callbacks
-  - `src/scaleManager.ts` - Weight scale operations with persistent callbacks and one-time readings
-  - `src/deviceEvents.ts` - Centralized event handling for device connect/disconnect/data/error
-  - `src/deviceDetector.ts` - Cross-platform device detection (Windows, macOS, Linux)
-  - `src/deviceConfig.ts` - Device configuration persistence
+- **Device Management System**: Modular architecture for managing multiple device types
+  - `src/managers/deviceManager.ts` - Core device discovery, USB monitoring, and connection management
+  - `src/managers/printerManager.ts` - Printer-specific operations using adapter pattern
+  - `src/managers/scannerManager.ts` - Barcode scanner operations with persistent callbacks
+  - `src/managers/scaleManager.ts` - Weight scale operations with persistent callbacks and one-time readings
+  - `src/core/deviceEvents.ts` - Centralized event handling for device connect/disconnect/data/error
+  - `src/core/deviceDetector.ts` - Cross-platform device detection (Windows, macOS, Linux)
+  - `src/core/deviceConfig.ts` - Device configuration persistence and types
   - `src/adaptor/` - Device adapter implementations for different hardware types
+    - `src/adaptor/windowsPrinterAdapter.ts` - Windows native printer adapter
+    - `src/adaptor/unixPrinterAdapter.ts` - Cross-platform printer adapter using @node-escpos
+    - `src/adaptor/barcodeScannerAdaptor.ts` - Serial communication for barcode scanners
+    - `src/adaptor/weightScaleAdaptor.ts` - Serial communication for weight scales
+    - `src/adaptor/printerAdapterFactory.ts` - Platform-specific printer adapter factory
+
+- **Core Utilities**:
+  - `src/core/types.ts` - TypeScript type definitions for all device and configuration interfaces
+  - `src/core/persistentStorage.ts` - Persistent configuration storage using node-global-storage
+  - `src/core/retryUtils.ts` - Exponential backoff retry logic for device operations
+  - `src/core/windows_printer.ts` - TypeScript interface for Windows native printer module
+  - `src/services/deviceConfigService.ts` - Service layer for device configuration management
 
 ## Development Commands
 
@@ -41,17 +48,31 @@ This is an ESC/POS thermal printer library for Node.js with native Windows suppo
 # Build native module and TypeScript
 npm run build
 
-# Start development with file watching
+# Start development with file watching (runs example.ts)
+npm run example
+# or
 npm start
 
 # Clean native build artifacts
 npm run clean
 
-# Format and lint code
+# Format and lint code with Biome
 npm run check
+
+# Run tests
+npm test
+
+# Run tests in watch mode
+npm run test:watch
+
+# Run tests with coverage
+npm run test:coverage
 
 # Rebuild native module (also runs during npm install)
 npm install
+
+# Prepare for publishing (clean + build)
+npm run prepare
 ```
 
 ## Platform-Specific Behavior
@@ -93,16 +114,20 @@ JavaScript layer automatically detects native module availability and switches t
 - Cross-platform stub maintains API compatibility for development/testing on non-Windows
 
 ### Code Style
-- Uses Biome for formatting with tab indentation and double quotes
-- TypeScript compilation to `dist/` directory
-- Private npm package (not published)
+- Uses Biome for formatting with tab indentation and single quotes (configured in `biome.json`)
+- TypeScript compilation to `dist/` directory with declarations and source maps
+- Jest for testing with TypeScript support via ts-jest
+- Node.js 16+ required, tested with Node.js 18, 20, 22
 
 ### Dependencies
-- Core ESC/POS functionality: `@node-escpos/core`, `@node-escpos/usb-adapter`
+- Core ESC/POS functionality: `@node-escpos/core`, `@node-escpos/usb-adapter`, `@node-escpos/serialport-adapter`
 - Serial communication: `serialport`
 - Image processing: `jimp`
 - Text encoding: `iconv-lite`
-- Native compilation: `node-gyp`
+- Native compilation: `node-gyp`, `bindings`
+- Configuration storage: `node-global-storage`
+- WebSocket support: `ws` (for device communication)
+- TypeScript definitions: `@types/ws`, `@types/node`
 
 ## Device Manager System
 
@@ -132,7 +157,7 @@ The device manager system provides a unified interface for managing thermal prin
 
 #### Basic Setup
 ```typescript
-import { createDeviceManagers } from './src/index_clean';
+import { createDeviceManagers } from './src';
 
 const { deviceManager, printerManager, scannerManager, scaleManager } = createDeviceManagers();
 
